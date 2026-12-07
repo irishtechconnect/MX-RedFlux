@@ -27,7 +27,13 @@ assert "fade=1" in config
 assert '"$BIN_DIR/mx-redflux" candle' in source, (
     "Installer must start the default preset immediately in graphical sessions"
 )
-print("Default Redshift config and immediate-start checks passed.")
+assert "sed -i '/^[[:space:]]*#/d'" in source, (
+    "Installer must migrate unsupported hash-comment lines from older generated configs"
+)
+assert "redshift.conf.before-hash-comment-fix" in source, (
+    "Installer must back up the original config before migration"
+)
+print("Default Redshift config, migration, and immediate-start checks passed.")
 PY
 
 "$ROOT/bin/mx-redflux" --help >/dev/null
