@@ -9,11 +9,16 @@
 - **XFCE Panel Integration:** Designed to work seamlessly with an XFCE multi-item Panel Launcher.
 
 ## Installation
+
+Open a terminal and run:
+
 ```bash
-git clone https://github.com
+git clone https://github.com/irishtechconnect/MX-RedFlux.git
 cd MX-RedFlux
-./install.sh
+bash ./install.sh
 ```
+
+Follow the prompts to complete the installation.
 
 ## Credits
 Built as an open-source wrapper around [Redshift](https://github.com) by Jon Lund Steffensen (GPLv3).
