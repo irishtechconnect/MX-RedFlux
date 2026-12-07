@@ -54,7 +54,7 @@ start_auto() {
     exit 1
   fi
   stop_redshift
-  "$RED_SHIFT_GTK" -t "$temps" "$@" >/dev/null 2>&1 &
+  "$RED_SHIFT_GTK" -m randr -t "$temps" "$@" >/dev/null 2>&1 &
   disown 2>/dev/null || true
   notify_user "Applied Redshift temperature profile: $temps"
 }
@@ -67,7 +67,7 @@ start_fixed() {
     exit 1
   fi
   stop_redshift
-  "$RED_SHIFT" -O "$temp" "$@"
+  "$RED_SHIFT" -m randr -P -O "$temp" "$@"
   notify_user "Applied fixed colour temperature: ${temp}K"
 }
 
@@ -155,7 +155,7 @@ case "${1:-}" in
   darkroom) start_fixed 1200 -g "1.0:0.0:0.0" ;;
   reset)
     stop_redshift
-    "$RED_SHIFT" -x
+    "$RED_SHIFT" -m randr -x
     notify_user "Redshift colour and gamma adjustments reset"
     ;;
   -h|--help|help|"") usage ;;
