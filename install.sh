@@ -10,6 +10,8 @@ ICON_DIR="$HOME/.local/share/icons"
 APP_DIR="$HOME/.local/share/applications"
 AUTOSTART_DIR="$HOME/.config/autostart"
 CONFIG_DIR="$HOME/.config"
+DATA_DIR="$HOME/.local/share/mx-redflux"
+BACKUP_DIR="$DATA_DIR/backups"
 
 die() {
   printf 'Error: %s\n' "$*" >&2
@@ -35,7 +37,7 @@ if (("${#packages[@]}" > 0)); then
   sudo apt-get install -y "${packages[@]}"
 fi
 
-mkdir -p "$BIN_DIR" "$ICON_DIR" "$APP_DIR" "$AUTOSTART_DIR"
+mkdir -p "$BIN_DIR" "$ICON_DIR" "$APP_DIR" "$AUTOSTART_DIR" "$BACKUP_DIR"
 install -m 0755 "$SCRIPT_DIR/bin/mx-redflux" "$BIN_DIR/mx-redflux"
 install -m 0644 "$SCRIPT_DIR/icons/mx-redflux.svg" "$ICON_DIR/mx-redflux.svg"
 
@@ -58,6 +60,11 @@ CONF
   echo "Created default Redshift configuration."
 else
   echo "Existing ~/.config/redshift.conf preserved."
+fi
+
+# Preserve an existing per-user Redshift autostart file before disabling it.
+if [[ -f "$AUTOSTART_DIR/redshift-gtk.desktop" && ! -f "$BACKUP_DIR/redshift-gtk.desktop" ]]; then
+  cp -p "$AUTOSTART_DIR/redshift-gtk.desktop" "$BACKUP_DIR/redshift-gtk.desktop"
 fi
 
 # Disable stock Redshift autostart for this user; MX-RedFlux owns startup.

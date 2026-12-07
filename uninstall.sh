@@ -12,7 +12,15 @@ rm -f "$HOME/.local/bin/mx-redflux"
 rm -f "$HOME/.local/share/icons/mx-redflux.svg"
 rm -f "$HOME/.local/share/applications/mx-redflux.desktop"
 rm -f "$HOME/.config/autostart/mx-redflux.desktop"
-rm -f "$HOME/.config/autostart/redshift-gtk.desktop"
+# Restore a pre-existing Redshift autostart entry, if the installer backed it up.
+backup="$HOME/.local/share/mx-redflux/backups/redshift-gtk.desktop"
+if [[ -f "$backup" ]]; then
+  mkdir -p "$HOME/.config/autostart"
+  cp -p "$backup" "$HOME/.config/autostart/redshift-gtk.desktop"
+else
+  rm -f "$HOME/.config/autostart/redshift-gtk.desktop"
+fi
+rm -rf "$HOME/.local/share/mx-redflux"
 
 # Leave ~/.config/redshift.conf untouched: it may be user-owned.
 echo "MX-RedFlux files removed. Your Redshift configuration was preserved."
