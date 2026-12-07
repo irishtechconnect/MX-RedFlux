@@ -1,65 +1,167 @@
 #!/bin/bash
-# MX-RedFlux v1.0 - f.lux-style presets & dimming wrapper for Redshift
-# License: GPLv3
+# MX-RedFlux v1.1 - f.lux-style presets and graphical preset menu for Redshift
+# Copyright (C) Irish Tech Connect
+# SPDX-License-Identifier: GPL-3.0-or-later
 
-killall redshift-gtk redshift 2>/dev/null
+set -u
 
-# Use coordinates from ~/.config/redshift.conf if present, otherwise use geoclue2
-LOC_FLAG=""
-if [ -f "$HOME/.config/redshift.conf" ] && grep -q "lat=" "$HOME/.config/redshift.conf"; then
-  LAT=$(grep -m1 "lat=" "$HOME/.config/redshift.conf" | cut -d'=' -f2 | tr -d ' ')
-  LON=$(grep -m1 "lon=" "$HOME/.config/redshift.conf" | cut -d'=' -f2 | tr -d ' ')
-  LOC_FLAG="-l ${LAT}:${LON}"
-fi
+APP_NAME="MX-RedFlux"
+RED_SHIFT_GTK="redshift-gtk"
+RED_SHIFT="redshift"
 
-case "$1" in
-  candle)
-    redshift-gtk $LOC_FLAG -t 2700:1900 &
-    ;;
-  candle-dim)
-    redshift-gtk $LOC_FLAG -t 2700:1900 -b 0.85:0.65 &
-    ;;
-  ember)
-    redshift-gtk $LOC_FLAG -t 1900:1200 &
-    ;;
-  ember-dim)
-    redshift-gtk $LOC_FLAG -t 1900:1200 -b 0.70:0.50 &
-    ;;
-  warm-incandescent)
-    redshift-gtk $LOC_FLAG -t 2700:2300 &
-    ;;
-  incandescent)
-    redshift-gtk $LOC_FLAG -t 2700:2700 &
-    ;;
-  incandescent-dim)
-    redshift-gtk $LOC_FLAG -t 2700:2700 -b 0.75:0.75 &
-    ;;
-  halogen)
-    redshift-gtk $LOC_FLAG -t 3400:3400 &
-    ;;
-  fluorescent)
-    redshift-gtk $LOC_FLAG -t 4200:4200 &
-    ;;
-  classic)
-    redshift-gtk $LOC_FLAG -t 6500:3400 &
-    ;;
-  eyestrain)
-    redshift-gtk $LOC_FLAG -t 5500:2700 &
-    ;;
-  sunlight)
-    redshift-gtk $LOC_FLAG -t 5500:5500 &
-    ;;
-  movie)
-    redshift -O 3400 -g 1.1:1.1:1.1
-    ;;
-  darkroom)
-    redshift -O 1200 -g 1.0:0.0:0.0
-    ;;
-  reset)
-    redshift -x
-    ;;
-  *)
-    echo "Usage: mx-redflux {candle|candle-dim|ember|ember-dim|warm-incandescent|incandescent|incandescent-dim|halogen|fluorescent|classic|eyestrain|sunlight|movie|darkroom|reset}"
+usage() {
+  cat <<'USAGE'
+MX-RedFlux - Redshift preset launcher
+
+Usage:
+  mx-redflux presets            Open the graphical preset chooser
+  mx-redflux candle             Candle: 2700K day / 1900K night
+  mx-redflux candle-dim         Candle with reduced brightness
+  mx-redflux ember              Ember: 1900K day / 1200K night
+  mx-redflux ember-dim          Ember with reduced brightness
+  mx-redflux warm-incandescent  2700K day / 2300K night
+  mx-redflux incandescent       2700K all day
+  mx-redflux incandescent-dim   2700K all day, dimmed
+  mx-redflux halogen            3400K all day
+  mx-redflux fluorescent        4200K all day
+  mx-redflux sunlight           5500K all day
+  mx-redflux classic            6500K day / 3400K night
+  mx-redflux eyestrain          5500K day / 2700K night
+  mx-redflux movie              Movie mode
+  mx-redflux darkroom           Red darkroom mode
+  mx-redflux reset              Reset Redshift adjustments
+USAGE
+}
+
+notify_user() {
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send "$APP_NAME" "$1" 2>/dev/null || true
+  fi
+}
+
+stop_redshift() {
+  if command -v pkill >/dev/null 2>&1; then
+    pkill -x redshift-gtk 2>/dev/null || true
+    pkill -x redshift 2>/dev/null || true
+  fi
+}
+
+start_auto() {
+  local temps="$1"
+  shift
+  if ! command -v "$RED_SHIFT_GTK" >/dev/null 2>&1; then
+    echo "redshift-gtk is not installed." >&2
     exit 1
+  fi
+  stop_redshift
+  "$RED_SHIFT_GTK" -t "$temps" "$@" >/dev/null 2>&1 &
+  disown 2>/dev/null || true
+  notify_user "Applied Redshift temperature profile: $temps"
+}
+
+start_fixed() {
+  local temp="$1"
+  shift
+  if ! command -v "$RED_SHIFT" >/dev/null 2>&1; then
+    echo "redshift is not installed." >&2
+    exit 1
+  fi
+  stop_redshift
+  "$RED_SHIFT" -O "$temp" "$@"
+  notify_user "Applied fixed colour temperature: ${temp}K"
+}
+
+choose_preset() {
+  local choice=""
+  if command -v yad >/dev/null 2>&1; then
+    choice=$(yad --title="MX-RedFlux" --window-icon="$HOME/.local/share/icons/mx-redflux.svg" \
+      --list --radiolist --width=500 --height=500 --center \
+      --column="Select":RADIO --column="Preset" --column="Description" \
+      TRUE "Candle" "2700K day / 1900K night" \
+      FALSE "Candle Dim" "2700K day / 1900K night, dimmed" \
+      FALSE "Ember" "1900K day / 1200K night" \
+      FALSE "Ember Dim" "1900K day / 1200K night, dimmed" \
+      FALSE "Warm Incandescent" "2700K day / 2300K night" \
+      FALSE "Incandescent" "2700K all day" \
+      FALSE "Incandescent Dim" "2700K all day, dimmed" \
+      FALSE "Halogen" "3400K all day" \
+      FALSE "Fluorescent" "4200K all day" \
+      FALSE "Sunlight" "5500K all day" \
+      FALSE "Classic f.lux" "6500K day / 3400K night" \
+      FALSE "Reduce Eyestrain" "5500K day / 2700K night" \
+      FALSE "Movie Mode" "3400K video mode" \
+      FALSE "Darkroom Mode" "Red-only darkroom mode" \
+      FALSE "Reset" "Reset Redshift adjustments" \
+      --print-column=2 2>/dev/null) || return 0
+  elif command -v zenity >/dev/null 2>&1; then
+    choice=$(zenity --list --title="MX-RedFlux" --width=500 --height=500 \
+      --column="Preset" --column="Description" \
+      "Candle" "2700K day / 1900K night" \
+      "Candle Dim" "2700K day / 1900K night, dimmed" \
+      "Ember" "1900K day / 1200K night" \
+      "Ember Dim" "1900K day / 1200K night, dimmed" \
+      "Warm Incandescent" "2700K day / 2300K night" \
+      "Incandescent" "2700K all day" \
+      "Incandescent Dim" "2700K all day, dimmed" \
+      "Halogen" "3400K all day" \
+      "Fluorescent" "4200K all day" \
+      "Sunlight" "5500K all day" \
+      "Classic f.lux" "6500K day / 3400K night" \
+      "Reduce Eyestrain" "5500K day / 2700K night" \
+      "Movie Mode" "3400K video mode" \
+      "Darkroom Mode" "Red-only darkroom mode" \
+      "Reset" "Reset Redshift adjustments" 2>/dev/null) || return 0
+  else
+    echo "No graphical dialog tool found. Install yad or zenity, then run: mx-redflux presets" >&2
+    exit 1
+  fi
+
+  case "$choice" in
+    "Candle") exec "$0" candle ;;
+    "Candle Dim") exec "$0" candle-dim ;;
+    "Ember") exec "$0" ember ;;
+    "Ember Dim") exec "$0" ember-dim ;;
+    "Warm Incandescent") exec "$0" warm-incandescent ;;
+    "Incandescent") exec "$0" incandescent ;;
+    "Incandescent Dim") exec "$0" incandescent-dim ;;
+    "Halogen") exec "$0" halogen ;;
+    "Fluorescent") exec "$0" fluorescent ;;
+    "Sunlight") exec "$0" sunlight ;;
+    "Classic f.lux") exec "$0" classic ;;
+    "Reduce Eyestrain") exec "$0" eyestrain ;;
+    "Movie Mode") exec "$0" movie ;;
+    "Darkroom Mode") exec "$0" darkroom ;;
+    "Reset") exec "$0" reset ;;
+    *) return 0 ;;
+  esac
+}
+
+# Invalid arguments/help never terminate an already-running Redshift.
+case "${1:-}" in
+  presets) choose_preset ;;
+  candle) start_auto "2700:1900" ;;
+  candle-dim) start_auto "2700:1900" -b "0.85:0.65" ;;
+  ember) start_auto "1900:1200" ;;
+  ember-dim) start_auto "1900:1200" -b "0.70:0.50" ;;
+  warm-incandescent) start_auto "2700:2300" ;;
+  incandescent) start_auto "2700:2700" ;;
+  incandescent-dim) start_auto "2700:2700" -b "0.75:0.75" ;;
+  halogen) start_auto "3400:3400" ;;
+  fluorescent) start_auto "4200:4200" ;;
+  sunlight) start_auto "5500:5500" ;;
+  classic) start_auto "6500:3400" ;;
+  eyestrain) start_auto "5500:2700" ;;
+  movie) start_fixed 3400 -g "1.1:1.1:1.1" ;;
+  darkroom) start_fixed 1200 -g "1.0:0.0:0.0" ;;
+  reset)
+    stop_redshift
+    "$RED_SHIFT" -x
+    notify_user "Redshift colour and gamma adjustments reset"
+    ;;
+  -h|--help|help|"") usage ;;
+  *)
+    echo "Unknown preset: $1" >&2
+    usage >&2
+    exit 2
     ;;
 esac

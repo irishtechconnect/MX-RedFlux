@@ -1,50 +1,116 @@
 #!/bin/bash
-set -e
+# MX-RedFlux v1.1 installer
+# SPDX-License-Identifier: GPL-3.0-or-later
 
-echo "Installing MX-RedFlux v1.0..."
+set -Eeuo pipefail
 
-if ! command -v redshift-gtk >/dev/null 2>&1; then
-  echo "Redshift not found. Installing redshift-gtk..."
-  sudo apt update && sudo apt install -y redshift-gtk
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+BIN_DIR="$HOME/.local/bin"
+ICON_DIR="$HOME/.local/share/icons"
+APP_DIR="$HOME/.local/share/applications"
+AUTOSTART_DIR="$HOME/.config/autostart"
+CONFIG_DIR="$HOME/.config"
+DATA_DIR="$HOME/.local/share/mx-redflux"
+BACKUP_DIR="$DATA_DIR/backups"
+
+die() {
+  printf 'Error: %s\n' "$*" >&2
+  exit 1
+}
+
+command -v apt-get >/dev/null 2>&1 || die "This installer currently supports Debian-based systems with apt (including MX Linux and Kali)."
+
+echo "Installing MX-RedFlux v1.1..."
+
+if [[ $EUID -eq 0 ]]; then
+  die "Please run this installer as your normal desktop user, not root. Use sudo only when prompted for package installation."
 fi
 
-mkdir -p "$HOME/.local/bin" "$HOME/.local/share/icons" "$HOME/.config/autostart"
-cp bin/mx-redflux "$HOME/.local/bin/mx-redflux"
-chmod +x "$HOME/.local/bin/mx-redflux"
-cp icons/mx-redflux.svg "$HOME/.local/share/icons/mx-redflux.svg"
+packages=()
+command -v redshift-gtk >/dev/null 2>&1 || packages+=(redshift-gtk)
+command -v yad >/dev/null 2>&1 || packages+=(yad)
 
-# Optional coordinate setup
-read -p "Enter your Latitude (or press Enter to skip/use auto-location): " USER_LAT
-if [ -n "$USER_LAT" ]; then
-  read -p "Enter your Longitude: " USER_LON
-  cat << CONF > "$HOME/.config/redshift.conf"
+if (("${#packages[@]}" > 0)); then
+  echo "Required packages: ${packages[*]}"
+  command -v sudo >/dev/null 2>&1 || die "sudo is required to install missing packages: ${packages[*]}"
+  sudo apt-get update
+  sudo apt-get install -y "${packages[@]}"
+fi
+
+mkdir -p "$BIN_DIR" "$ICON_DIR" "$APP_DIR" "$AUTOSTART_DIR" "$BACKUP_DIR"
+install -m 0755 "$SCRIPT_DIR/bin/mx-redflux" "$BIN_DIR/mx-redflux"
+install -m 0644 "$SCRIPT_DIR/icons/mx-redflux.svg" "$ICON_DIR/mx-redflux.svg"
+
+# Redshift reads this file itself. Never overwrite an existing user config.
+if [[ ! -f "$CONFIG_DIR/redshift.conf" ]]; then
+  cat > "$CONFIG_DIR/redshift.conf" <<'CONF'
 [redshift]
 temp-day=2700
 temp-night=1900
 fade=1
-location-provider=manual
 
-[manual]
-lat=$USER_LAT
-lon=$USER_LON
+# To use a fixed location, add:
+# location-provider=manual
+#
+# [manual]
+# lat=53.35
+# lon=-6.26
 CONF
+  chmod 0644 "$CONFIG_DIR/redshift.conf"
+  echo "Created default Redshift configuration."
+else
+  echo "Existing ~/.config/redshift.conf preserved."
 fi
 
-# Set Candle mode on login
-cat << AUTO > "$HOME/.config/autostart/redshift-gtk.desktop"
-[Desktop Entry]
-Hidden=true
-AUTO
+# Preserve an existing per-user Redshift autostart file before disabling it.
+if [[ -f "$AUTOSTART_DIR/redshift-gtk.desktop" && ! -f "$BACKUP_DIR/redshift-gtk.desktop" ]]; then
+  cp -p "$AUTOSTART_DIR/redshift-gtk.desktop" "$BACKUP_DIR/redshift-gtk.desktop"
+fi
 
-cat << AUTO > "$HOME/.config/autostart/mx-redflux.desktop"
+# Disable stock Redshift autostart for this user; MX-RedFlux owns startup.
+cat > "$AUTOSTART_DIR/redshift-gtk.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
-Name=MX-RedFlux (Candle 2700K -> 1900K)
-Comment=Start Redshift in 2700K-1900K Candle mode
-Exec=$HOME/.local/bin/mx-redflux candle
-Icon=$HOME/.local/share/icons/mx-redflux.svg
-Terminal=false
-OnlyShowIn=XFCE;
-AUTO
+Name=Redshift (disabled by MX-RedFlux)
+Hidden=true
+DESKTOP
 
-echo "Done! Add ~/.local/bin/mx-redflux presets to your XFCE Panel Launcher to get started."
+cat > "$AUTOSTART_DIR/mx-redflux.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=MX-RedFlux Candle
+Comment=Start Redshift in Candle profile (2700K day / 1900K night)
+Exec=$BIN_DIR/mx-redflux candle
+Icon=$ICON_DIR/mx-redflux.svg
+Terminal=false
+StartupNotify=false
+DESKTOP
+
+cat > "$APP_DIR/mx-redflux.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=MX-RedFlux
+GenericName=Screen Colour Temperature
+Comment=Choose f.lux-style colour temperature presets
+Exec=$BIN_DIR/mx-redflux presets
+Icon=$ICON_DIR/mx-redflux.svg
+Terminal=false
+Categories=Settings;Utility;
+StartupNotify=true
+DESKTOP
+
+bash -n "$BIN_DIR/mx-redflux"
+if command -v desktop-file-validate >/dev/null 2>&1; then
+  desktop-file-validate "$APP_DIR/mx-redflux.desktop"
+fi
+
+echo
+echo "MX-RedFlux v1.1 installed successfully."
+echo "Open MX-RedFlux from your Applications menu, or run:"
+echo "  $BIN_DIR/mx-redflux presets"
+echo
+echo "To add it to an XFCE panel:"
+echo "  Right-click panel > Panel > Add New Items > Launcher."
+echo "  Add command: $BIN_DIR/mx-redflux presets"
