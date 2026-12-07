@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 source = Path(sys.argv[1]).read_text(encoding="utf-8")
-match = re.search(r"<<'CONF'\\n(.*?)\\nCONF", source, re.S)
+match = re.search(r"<<'CONF'\n(.*?)\nCONF", source, re.S)
 assert match, "Installer must contain a default Redshift configuration block"
 config = match.group(1)
 assert not any(line.lstrip().startswith("#") for line in config.splitlines()), (
