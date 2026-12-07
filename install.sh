@@ -41,7 +41,8 @@ mkdir -p "$BIN_DIR" "$ICON_DIR" "$APP_DIR" "$AUTOSTART_DIR" "$BACKUP_DIR"
 install -m 0755 "$SCRIPT_DIR/bin/mx-redflux" "$BIN_DIR/mx-redflux"
 install -m 0644 "$SCRIPT_DIR/icons/mx-redflux.svg" "$ICON_DIR/mx-redflux.svg"
 
-# Redshift reads this file itself. Never overwrite an existing user config.
+# Redshift uses an INI parser: semicolon comments are supported; hash comments are not.
+# Generate a minimal valid config and safely migrate the malformed template shipped in v1.1.0.
 if [[ ! -f "$CONFIG_DIR/redshift.conf" ]]; then
   cat > "$CONFIG_DIR/redshift.conf" <<'CONF'
 [redshift]
@@ -51,8 +52,16 @@ fade=1
 CONF
   chmod 0644 "$CONFIG_DIR/redshift.conf"
   echo "Created default Redshift configuration."
+elif grep -Eq '^[[:space:]]*#' "$CONFIG_DIR/redshift.conf"; then
+  backup_file="$BACKUP_DIR/redshift.conf.before-hash-comment-fix"
+  if [[ ! -f "$backup_file" ]]; then
+    cp -p "$CONFIG_DIR/redshift.conf" "$backup_file"
+  fi
+  sed -i '/^[[:space:]]*#/d' "$CONFIG_DIR/redshift.conf"
+  echo "Removed unsupported hash-comment lines from Redshift configuration."
+  echo "Original configuration backed up to: $backup_file"
 else
-  echo "Existing ~/.config/redshift.conf preserved."
+  echo "Existing Redshift configuration preserved."
 fi
 
 # Preserve an existing per-user Redshift autostart file before disabling it.
