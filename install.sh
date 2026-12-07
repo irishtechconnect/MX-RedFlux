@@ -48,13 +48,6 @@ if [[ ! -f "$CONFIG_DIR/redshift.conf" ]]; then
 temp-day=2700
 temp-night=1900
 fade=1
-
-# To use a fixed location, add:
-# location-provider=manual
-#
-# [manual]
-# lat=53.35
-# lon=-6.26
 CONF
   chmod 0644 "$CONFIG_DIR/redshift.conf"
   echo "Created default Redshift configuration."
@@ -114,3 +107,12 @@ echo
 echo "To add it to an XFCE panel:"
 echo "  Right-click panel > Panel > Add New Items > Launcher."
 echo "  Add command: $BIN_DIR/mx-redflux presets"
+
+# Apply the default preset immediately when installed from a graphical session.
+if [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]; then
+  echo "Starting the default Candle preset..."
+  "$BIN_DIR/mx-redflux" candle
+else
+  echo "Log into your graphical desktop to start Redshift, or run:"
+  echo "  $BIN_DIR/mx-redflux candle"
+fi
