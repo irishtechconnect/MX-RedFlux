@@ -1,0 +1,65 @@
+#!/bin/bash
+# MX-RedFlux v1.0 - f.lux-style presets & dimming wrapper for Redshift
+# License: GPLv3
+
+killall redshift-gtk redshift 2>/dev/null
+
+# Use coordinates from ~/.config/redshift.conf if present, otherwise use geoclue2
+LOC_FLAG=""
+if [ -f "$HOME/.config/redshift.conf" ] && grep -q "lat=" "$HOME/.config/redshift.conf"; then
+  LAT=$(grep -m1 "lat=" "$HOME/.config/redshift.conf" | cut -d'=' -f2 | tr -d ' ')
+  LON=$(grep -m1 "lon=" "$HOME/.config/redshift.conf" | cut -d'=' -f2 | tr -d ' ')
+  LOC_FLAG="-l ${LAT}:${LON}"
+fi
+
+case "$1" in
+  candle)
+    redshift-gtk $LOC_FLAG -t 2700:1900 &
+    ;;
+  candle-dim)
+    redshift-gtk $LOC_FLAG -t 2700:1900 -b 0.85:0.65 &
+    ;;
+  ember)
+    redshift-gtk $LOC_FLAG -t 1900:1200 &
+    ;;
+  ember-dim)
+    redshift-gtk $LOC_FLAG -t 1900:1200 -b 0.70:0.50 &
+    ;;
+  warm-incandescent)
+    redshift-gtk $LOC_FLAG -t 2700:2300 &
+    ;;
+  incandescent)
+    redshift-gtk $LOC_FLAG -t 2700:2700 &
+    ;;
+  incandescent-dim)
+    redshift-gtk $LOC_FLAG -t 2700:2700 -b 0.75:0.75 &
+    ;;
+  halogen)
+    redshift-gtk $LOC_FLAG -t 3400:3400 &
+    ;;
+  fluorescent)
+    redshift-gtk $LOC_FLAG -t 4200:4200 &
+    ;;
+  classic)
+    redshift-gtk $LOC_FLAG -t 6500:3400 &
+    ;;
+  eyestrain)
+    redshift-gtk $LOC_FLAG -t 5500:2700 &
+    ;;
+  sunlight)
+    redshift-gtk $LOC_FLAG -t 5500:5500 &
+    ;;
+  movie)
+    redshift -O 3400 -g 1.1:1.1:1.1
+    ;;
+  darkroom)
+    redshift -O 1200 -g 1.0:0.0:0.0
+    ;;
+  reset)
+    redshift -x
+    ;;
+  *)
+    echo "Usage: mx-redflux {candle|candle-dim|ember|ember-dim|warm-incandescent|incandescent|incandescent-dim|halogen|fluorescent|classic|eyestrain|sunlight|movie|darkroom|reset}"
+    exit 1
+    ;;
+esac
