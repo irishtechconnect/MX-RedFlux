@@ -8,6 +8,34 @@ bash -n "$ROOT/install.sh"
 bash -n "$ROOT/uninstall.sh"
 echo "Shell syntax checks passed."
 
+python3 - "$ROOT/install.sh" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+source = Path(sys.argv[1]).read_text(encoding="utf-8")
+match = re.search(r"<<'CONF'\n(.*?)\nCONF", source, re.S)
+assert match, "Installer must contain a default Redshift configuration block"
+config = match.group(1)
+assert not any(line.lstrip().startswith("#") for line in config.splitlines()), (
+    "Redshift config must not contain hash comments; its INI parser uses semicolons"
+)
+assert "[redshift]" in config
+assert "temp-day=2700" in config
+assert "temp-night=1900" in config
+assert "fade=1" in config
+assert '"$BIN_DIR/mx-redflux" candle' in source, (
+    "Installer must start the default preset immediately in graphical sessions"
+)
+assert "sed -i '/^[[:space:]]*#/d'" in source, (
+    "Installer must migrate unsupported hash-comment lines from older generated configs"
+)
+assert "redshift.conf.before-hash-comment-fix" in source, (
+    "Installer must back up the original config before migration"
+)
+print("Default Redshift config, migration, and immediate-start checks passed.")
+PY
+
 "$ROOT/bin/mx-redflux" --help >/dev/null
 if "$ROOT/bin/mx-redflux" definitely-not-a-preset >/dev/null 2>&1; then
   echo "Invalid preset unexpectedly succeeded." >&2
