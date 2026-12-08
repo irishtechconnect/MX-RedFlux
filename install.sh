@@ -64,6 +64,18 @@ else
   echo "Existing Redshift configuration preserved."
 fi
 
+# Retire the older standalone f.lux preset autostart so it cannot launch a
+# second Redshift controller alongside MX-RedFlux. Keep a backup for recovery.
+legacy_autostart="$AUTOSTART_DIR/flux-candle.desktop"
+if [[ -f "$legacy_autostart" ]] && grep -Eq '^Exec=.*/flux-preset[[:space:]]+candle([[:space:]]|$)' "$legacy_autostart"; then
+  legacy_backup="$BACKUP_DIR/flux-candle.desktop.legacy"
+  if [[ ! -f "$legacy_backup" ]]; then
+    cp -p "$legacy_autostart" "$legacy_backup"
+  fi
+  rm -f "$legacy_autostart"
+  echo "Disabled legacy flux-candle autostart (backup: $legacy_backup)."
+fi
+
 # Preserve an existing per-user Redshift autostart file before disabling it.
 if [[ -f "$AUTOSTART_DIR/redshift-gtk.desktop" && ! -f "$BACKUP_DIR/redshift-gtk.desktop" ]]; then
   cp -p "$AUTOSTART_DIR/redshift-gtk.desktop" "$BACKUP_DIR/redshift-gtk.desktop"
