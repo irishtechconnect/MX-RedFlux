@@ -33,6 +33,18 @@ assert "sed -i '/^[[:space:]]*#/d'" in source, (
 assert "redshift.conf.before-hash-comment-fix" in source, (
     "Installer must back up the original config before migration"
 )
+assert 'legacy_autostart="$AUTOSTART_DIR/flux-candle.desktop"' in source, (
+    "Installer must detect the old standalone f.lux autostart entry"
+)
+assert "flux-preset[[:space:]]+candle" in source, (
+    "Installer must only retire the known legacy flux-preset Candle entry"
+)
+assert "flux-candle.desktop.legacy" in source, (
+    "Installer must back up the legacy f.lux autostart before removing it"
+)
+assert 'rm -f "$legacy_autostart"' in source, (
+    "Installer must remove the duplicate legacy autostart entry"
+)
 print("Default Redshift config, migration, and immediate-start checks passed.")
 PY
 
