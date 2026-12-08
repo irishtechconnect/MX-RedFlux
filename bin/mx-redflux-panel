@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# mx-redflux-panel - add (or remove) the MX-RedFlux preset menu on the XFCE panel.
+# Recreates the multi-item "Launcher" plugin: click the arrow, pick a preset.
+#
+# Usage: mx-redflux-panel [add [PANEL_NUMBER]] | remove | --help
+set -euo pipefail
+
+STATE_DIR="$HOME/.config/mx-redflux"
+ID_FILE="$STATE_DIR/panel-plugin-id"
+LAUNCHER_ROOT="$HOME/.config/xfce4/panel"
+BIN="${MX_REDFLUX_BIN:-$HOME/.local/bin/mx-redflux}"
+ICON="${MX_REDFLUX_ICON:-$HOME/.local/share/icons/mx-redflux.svg}"
+
+die() { echo "mx-redflux-panel: $*" >&2; exit 1; }
+
+need() {
+  command -v xfconf-query >/dev/null 2>&1 || die "xfconf-query not found (is this XFCE?)"
+  command -v xfce4-panel  >/dev/null 2>&1 || die "xfce4-panel not found (is this XFCE?)"
+  xfconf-query -c xfce4-panel -l >/dev/null 2>&1 || die "cannot reach the XFCE panel settings. Run this from inside your XFCE desktop session (not over plain ssh)."
+}
+
+plugin_ids() { # plugin_ids PANEL -> one id per line
+  xfconf-query -c xfce4-panel -p "/panels/panel-$1/plugin-ids" 2>/dev/null | grep -E '^[0-9]+$' || true
+}
+
+write_ids() { # write_ids PANEL id...
+  local panel="$1"; shift
+  local args=(-c xfce4-panel -p "/panels/panel-$panel/plugin-ids" -n -a) id
+  for id in "$@"; do args+=(-t int -s "$id"); done
+  xfconf-query "${args[@]}"
+}
+
+restart_panel() { xfce4-panel -r >/dev/null 2>&1 & disown || true; }
+
+do_remove() {
+  need
+  [ -f "$ID_FILE" ] || { echo "No MX-RedFlux panel menu recorded - nothing to remove."; return 0; }
+  local id panel found=0 keep=()
+  id=$(cat "$ID_FILE")
+  for panel in $(xfconf-query -c xfce4-panel -l | grep -oE '^/panels/panel-[0-9]+' | grep -oE '[0-9]+$' | sort -un); do
+    keep=(); found=0
+    while read -r p; do [ -z "$p" ] && continue; if [ "$p" = "$id" ]; then found=1; else keep+=("$p"); fi; done < <(plugin_ids "$panel")
+    [ "$found" = 1 ] && write_ids "$panel" "${keep[@]}"
+  done
+  xfconf-query -c xfce4-panel -p "/plugins/plugin-$id" -r -R 2>/dev/null || true
+  rm -rf "$LAUNCHER_ROOT/launcher-$id" "$ID_FILE"
+  restart_panel
+  echo "Removed the MX-RedFlux menu from the panel."
+}
+
+do_add() {
+  local panel="${1:-1}"
+  need
+  [ -x "$BIN" ] || die "$BIN not found - run ./install.sh first."
+  [ -f "$ID_FILE" ] && do_remove   # re-adding replaces the old one, never duplicates
+
+  mkdir -p "$STATE_DIR"
+  xfconf-query -c xfce4-panel -lv > "$STATE_DIR/panel-backup-$(date +%Y%m%d-%H%M%S).txt"
+
+  local all; all=$(xfconf-query -c xfce4-panel -l)   # capture first: piping into `grep -q` can SIGPIPE under pipefail
+  case "$all" in *"/panels/panel-$panel/"*) ;; *) die "panel $panel does not exist. Try: mx-redflux-panel add 1" ;; esac
+
+  # next free plugin id: above every id used by any plugin entry OR any panel's plugin-ids list
+  local max=0 n pn
+  while read -r n; do [[ "$n" -gt "$max" ]] && max="$n"; done < <(xfconf-query -c xfce4-panel -l | grep -oE '^/plugins/plugin-[0-9]+' | grep -oE '[0-9]+$' | sort -un)
+  for pn in $(xfconf-query -c xfce4-panel -l | grep -oE '^/panels/panel-[0-9]+' | grep -oE '[0-9]+$' | sort -un); do
+    while read -r n; do [[ -n "$n" && "$n" -gt "$max" ]] && max="$n"; done < <(plugin_ids "$pn")
+  done
+  local id=$((max + 1))
+
+  # one .desktop file per preset, in the folder the Launcher plugin reads
+  local dir="$LAUNCHER_ROOT/launcher-$id" items=() stamp i=0 pid label file
+  mkdir -p "$dir"
+  stamp=$(date +%s)
+  while IFS=$'\t' read -r pid label; do
+    i=$((i + 1))
+    file="${stamp}${i}.desktop"   # unique, e.g. 17653120001.desktop
+    cat > "$dir/$file" << DESK
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=$label
+Comment=MX-RedFlux preset
+Exec=$BIN $pid
+Icon=$ICON
+Terminal=false
+StartupNotify=false
+DESK
+    items+=("$file")
+  done < <("$BIN" list)
+
+  # register the plugin, then put it on the panel
+  xfconf-query -c xfce4-panel -p "/plugins/plugin-$id" -n -t string -s launcher
+  local args=(-c xfce4-panel -p "/plugins/plugin-$id/items" -n -a) f
+  for f in "${items[@]}"; do args+=(-t string -s "$f"); done
+  xfconf-query "${args[@]}"
+
+  local existing=()
+  while read -r p; do [ -n "$p" ] && existing+=("$p"); done < <(plugin_ids "$panel")
+  write_ids "$panel" "${existing[@]}" "$id"
+
+  echo "$id" > "$ID_FILE"
+  restart_panel
+  echo "Added the MX-RedFlux menu to panel $panel (plugin-$id). The panel is restarting - look for the bulb icon."
+  echo "Undo any time with: mx-redflux-panel remove   (a settings backup is in $STATE_DIR)"
+}
+
+case "${1:-add}" in
+  add)       do_add "${2:-1}" ;;
+  remove)    do_remove ;;
+  -h|--help) sed -n '2,6p' "$0" ;;
+  *)         die "unknown option '$1' (try --help)" ;;
+esac
