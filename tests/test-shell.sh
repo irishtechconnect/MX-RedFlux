@@ -6,6 +6,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 bash -n "$ROOT/bin/mx-redflux"
 bash -n "$ROOT/install.sh"
 bash -n "$ROOT/uninstall.sh"
+bash -n "$ROOT/bin/mx-redflux-panel"
 echo "Shell syntax checks passed."
 
 python3 - "$ROOT/install.sh" <<'PY'
@@ -95,6 +96,7 @@ STUB
 
 chmod +x "$TMP_DIR/stubs/"*
 export HOME="$TMP_DIR/home"
+unset XDG_CONFIG_HOME XDG_DATA_HOME   # tests must never touch the real user config
 export PATH="$TMP_DIR/stubs:$PATH"
 export MXRF_CAPTURE="$TMP_DIR/commands.log"
 
@@ -140,3 +142,83 @@ for index in "${!choices[@]}"; do
 done
 
 echo "Graphical preset command-mapping tests passed."
+
+# ---- v1.2: list, set-location, panel menu builder ----
+count=$("$ROOT/bin/mx-redflux" list | wc -l)
+[[ "$count" -eq 15 ]] || { echo "Expected 15 presets in 'mx-redflux list', got $count" >&2; exit 1; }
+# Every listed id must be a command mx-redflux actually accepts.
+while IFS=$'\t' read -r preset_id _; do
+  : > "$MXRF_CAPTURE"
+  "$ROOT/bin/mx-redflux" "$preset_id" >/dev/null 2>&1 || { echo "Listed preset not runnable: $preset_id" >&2; exit 1; }
+done < <("$ROOT/bin/mx-redflux" list)
+echo "Preset list matches runnable commands."
+
+if "$ROOT/bin/mx-redflux" set-location abc 1 >/dev/null 2>&1; then echo "set-location accepted bad input" >&2; exit 1; fi
+if "$ROOT/bin/mx-redflux" set-location 95 0 >/dev/null 2>&1; then echo "set-location accepted out-of-range latitude" >&2; exit 1; fi
+"$ROOT/bin/mx-redflux" set-location 53.35 -6.26 >/dev/null
+grep -qx 'lat=53.35' "$HOME/.config/redshift.conf"
+grep -qx 'lon=-6.26' "$HOME/.config/redshift.conf"
+if grep -Eq '^[[:space:]]*#' "$HOME/.config/redshift.conf"; then echo "set-location wrote a hash comment" >&2; exit 1; fi
+echo "set-location tests passed."
+
+# Panel builder against a stateful fake xfconf-query.
+mkdir -p "$TMP_DIR/xbin"
+cat > "$TMP_DIR/xbin/xfconf-query" <<'STUB'
+#!/usr/bin/env python3
+import json, os, sys
+DB = os.environ["MXRF_XDB"]
+db = json.load(open(DB)) if os.path.exists(DB) else {"/panels/panel-1/plugin-ids": [1, 2], "/plugins/plugin-1": "whiskermenu"}
+a = sys.argv[1:]; prop = None; vals = []; mode = "read"; arr = False; types = []; i = 0
+while i < len(a):
+    x = a[i]
+    if x == "-p": prop = a[i + 1]; i += 1
+    elif x == "-l": mode = "list"
+    elif x == "-lv": mode = "listv"
+    elif x == "-r": mode = "rm"
+    elif x == "-a": arr = True
+    elif x == "-t": types.append(a[i + 1]); i += 1
+    elif x == "-s": vals.append(a[i + 1]); mode = "set"; i += 1
+    elif x == "-c": i += 1
+    i += 1
+if mode in ("list", "listv"):
+    for k in sorted(db): print(k if mode == "list" else "%s  %s" % (k, db[k]))
+elif mode == "set":
+    db[prop] = [int(v) if t == "int" else v for v, t in zip(vals, types)] if arr else vals[0]
+elif mode == "rm":
+    for k in [k for k in db if k == prop or k.startswith(prop + "/")]: del db[k]
+else:
+    v = db.get(prop)
+    if v is None: sys.exit(1)
+    if isinstance(v, list):
+        print("Value is an array with %d items:\n" % len(v)); [print(x) for x in v]
+    else: print(v)
+json.dump(db, open(DB, "w"))
+STUB
+printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP_DIR/xbin/xfce4-panel"
+chmod +x "$TMP_DIR/xbin/"*
+export MXRF_XDB="$TMP_DIR/xdb.json" MX_REDFLUX_BIN="$ROOT/bin/mx-redflux"
+PATH="$TMP_DIR/xbin:$PATH" "$ROOT/bin/mx-redflux-panel" add 1 >/dev/null
+python3 - "$MXRF_XDB" "$HOME" <<'PY'
+import json, os, sys
+db = json.load(open(sys.argv[1])); home = sys.argv[2]
+assert db["/panels/panel-1/plugin-ids"] == [1, 2, 3], db["/panels/panel-1/plugin-ids"]
+assert db["/plugins/plugin-3"] == "launcher"
+items = db["/plugins/plugin-3/items"]
+assert len(items) == 15, len(items)
+folder = os.path.join(home, ".config/xfce4/panel/launcher-3")
+assert sorted(os.listdir(folder)) == sorted(items)
+assert "Exec=" in open(os.path.join(folder, items[0])).read()
+PY
+sleep 1
+PATH="$TMP_DIR/xbin:$PATH" "$ROOT/bin/mx-redflux-panel" add 1 >/dev/null   # re-adding must not duplicate
+python3 - "$MXRF_XDB" <<'PY'
+import json, sys
+assert json.load(open(sys.argv[1]))["/panels/panel-1/plugin-ids"] == [1, 2, 3]
+PY
+PATH="$TMP_DIR/xbin:$PATH" "$ROOT/bin/mx-redflux-panel" remove >/dev/null
+python3 - "$MXRF_XDB" <<'PY'
+import json, sys
+db = json.load(open(sys.argv[1]))
+assert db["/panels/panel-1/plugin-ids"] == [1, 2] and not [k for k in db if "plugin-3" in k]
+PY
+echo "Panel menu add/re-add/remove tests passed."

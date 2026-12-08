@@ -4,11 +4,13 @@
 
 set -u
 
+[[ -x "$HOME/.local/bin/mx-redflux-panel" ]] && "$HOME/.local/bin/mx-redflux-panel" remove 2>/dev/null || true
 pkill -x redshift-gtk 2>/dev/null || true
 pkill -x redshift 2>/dev/null || true
 redshift -x 2>/dev/null || true
 
-rm -f "$HOME/.local/bin/mx-redflux"
+rm -f "$HOME/.local/bin/mx-redflux" "$HOME/.local/bin/mx-redflux-panel"
+rm -rf "$HOME/.config/mx-redflux"
 rm -f "$HOME/.local/share/icons/mx-redflux.svg"
 rm -f "$HOME/.local/share/applications/mx-redflux.desktop"
 rm -f "$HOME/.config/autostart/mx-redflux.desktop"

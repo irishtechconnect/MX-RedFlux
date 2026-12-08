@@ -1,5 +1,5 @@
 #!/bin/bash
-# MX-RedFlux v1.1 - f.lux-style presets and graphical preset menu for Redshift
+# MX-RedFlux v1.2 - f.lux-style presets and graphical preset menu for Redshift
 # Copyright (C) Irish Tech Connect
 # SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -8,6 +8,8 @@ set -u
 APP_NAME="MX-RedFlux"
 RED_SHIFT_GTK="redshift-gtk"
 RED_SHIFT="redshift"
+VERSION="1.2.0"
+CONF="$HOME/.config/redshift.conf"   # same file install.sh creates; never depends on XDG_* so tests cannot touch the real one
 
 usage() {
   cat <<'USAGE'
@@ -30,6 +32,11 @@ Usage:
   mx-redflux movie              Movie mode
   mx-redflux darkroom           Red darkroom mode
   mx-redflux reset              Reset Redshift adjustments
+
+Other:
+  mx-redflux list               List preset ids and names
+  mx-redflux set-location LAT LON   Save your location (needed for day/night presets)
+  mx-redflux doctor             Print diagnostics for bug reports
 USAGE
 }
 
@@ -46,6 +53,89 @@ stop_redshift() {
   fi
 }
 
+conf_get() {
+  [[ -f "$CONF" ]] || return 0
+  awk -F= -v k="$1" '$1 ~ "^[ \t]*"k"[ \t]*$" { gsub(/[ \t\r]/, "", $2); print $2; exit }' "$CONF"
+}
+
+# Day/night presets need a location. Warn (without blocking) if Redshift died at start-up.
+check_started() {
+  (
+    sleep 3
+    if ! pgrep -x redshift >/dev/null 2>&1; then
+      if [[ -z "$(conf_get lat)" ]]; then
+        notify_user "Redshift did not start: no location set. Run: mx-redflux set-location LAT LON"
+      else
+        notify_user "Redshift stopped unexpectedly. Run: mx-redflux doctor"
+      fi
+    fi
+  ) >/dev/null 2>&1 &
+  disown 2>/dev/null || true
+}
+
+list_presets() {
+  printf '%s\t%s\n' \
+    reset "Reset to Normal" \
+    candle "Candle (2700K -> 1900K)" \
+    candle-dim "Candle Dimmed (2700K/85% -> 1900K/65%)" \
+    ember "Ember (1900K -> 1200K)" \
+    ember-dim "Ember Ultra-Dim (1900K/70% -> 1200K/50%)" \
+    warm-incandescent "Warm Incandescent (2300K)" \
+    incandescent "Incandescent (2700K)" \
+    incandescent-dim "Incandescent Dimmed (2700K at 75% Brightness)" \
+    halogen "Halogen (3400K)" \
+    fluorescent "Fluorescent (4200K)" \
+    sunlight "Sunlight (5500K)" \
+    classic "Classic f.lux (6500K -> 3400K)" \
+    eyestrain "Reduce Eyestrain (5500K -> 2700K)" \
+    movie "Movie Mode (3400K)" \
+    darkroom "Darkroom (Red/Black)"
+}
+
+set_location() {
+  local lat="${1:-}" lon="${2:-}" backup_dir="$HOME/.local/share/mx-redflux/backups"
+  if ! awk -v a="$lat" -v b="$lon" 'BEGIN{ exit !(a ~ /^-?[0-9]+(\.[0-9]+)?$/ && b ~ /^-?[0-9]+(\.[0-9]+)?$/ && a>=-90 && a<=90 && b>=-180 && b<=180) }'; then
+    echo "Usage: mx-redflux set-location LAT LON   (decimal degrees, e.g. 53.35 -6.26)" >&2
+    return 1
+  fi
+  mkdir -p "$(dirname "$CONF")" "$backup_dir"
+  if [[ -f "$CONF" ]] && ! grep -q '^; written by mx-redflux' "$CONF"; then
+    cp -p "$CONF" "$backup_dir/redshift.conf.before-set-location"
+    echo "Previous config backed up to $backup_dir/redshift.conf.before-set-location"
+  fi
+  # Semicolon comments only: Redshift's INI parser rejects '#'.
+  cat > "$CONF" <<CONFEOF
+; written by mx-redflux
+[redshift]
+temp-day=2700
+temp-night=1900
+fade=1
+location-provider=manual
+
+[manual]
+lat=$lat
+lon=$lon
+CONFEOF
+  echo "Location saved to $CONF"
+}
+
+doctor() {
+  echo "== MX-RedFlux $VERSION doctor (safe to paste into a GitHub issue) =="
+  # shellcheck disable=SC1091
+  echo "OS:        $(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-unknown}")"
+  echo "Desktop:   ${XDG_CURRENT_DESKTOP:-unknown}  session=${XDG_SESSION_TYPE:-unknown}  DISPLAY=${DISPLAY:-unset}"
+  echo "redshift:  $(command -v redshift || echo MISSING)  $(redshift -V 2>&1 | head -1)"
+  echo "redshift-gtk: $(command -v redshift-gtk || echo MISSING)"
+  echo "yad:       $(command -v yad || echo missing)   notify-send: $(command -v notify-send || echo 'missing (optional)')"
+  echo "PATH has ~/.local/bin: $(case ":$PATH:" in *":$HOME/.local/bin:"*) echo yes ;; *) echo NO ;; esac)"
+  echo "location:  lat=$(conf_get lat) lon=$(conf_get lon)  (empty = not set)"
+  echo "geoclue:   $(pgrep -x geoclue >/dev/null && echo running || echo 'not running')"
+  echo "panel menu: $(cat "$HOME/.config/mx-redflux/panel-plugin-id" 2>/dev/null || echo 'not added')"
+  echo "running:   $(pgrep -a redshift | tr '\n' ' ')"
+  echo "-- redshift -p --"
+  redshift -m randr -p 2>&1 | head -8
+}
+
 start_auto() {
   local temps="$1"
   shift
@@ -57,6 +147,7 @@ start_auto() {
   "$RED_SHIFT_GTK" -m randr -t "$temps" "$@" >/dev/null 2>&1 &
   disown 2>/dev/null || true
   notify_user "Applied Redshift temperature profile: $temps"
+  check_started
 }
 
 start_fixed() {
@@ -139,6 +230,10 @@ choose_preset() {
 # Invalid arguments/help never terminate an already-running Redshift.
 case "${1:-}" in
   presets) choose_preset ;;
+  list) list_presets ;;
+  set-location) set_location "${2:-}" "${3:-}" ;;
+  doctor) doctor ;;
+  -v|--version) echo "mx-redflux $VERSION" ;;
   candle) start_auto "2700:1900" ;;
   candle-dim) start_auto "2700:1900" -b "0.85:0.65" ;;
   ember) start_auto "1900:1200" ;;

@@ -1,8 +1,21 @@
 #!/bin/bash
-# MX-RedFlux v1.1 installer
+# MX-RedFlux v1.2 installer
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 set -Eeuo pipefail
+
+# Options: --panel / --no-panel  add (or skip) the XFCE panel preset menu without asking
+#          --yes                 no prompts (location is skipped)
+PANEL_CHOICE=ask
+ASSUME_YES=0
+for arg in "$@"; do
+  case "$arg" in
+    --panel) PANEL_CHOICE=yes ;;
+    --no-panel) PANEL_CHOICE=no ;;
+    --yes|-y) ASSUME_YES=1 ;;
+    *) printf 'Unknown option: %s\n' "$arg" >&2; exit 2 ;;
+  esac
+done
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 BIN_DIR="$HOME/.local/bin"
@@ -20,7 +33,7 @@ die() {
 
 command -v apt-get >/dev/null 2>&1 || die "This installer currently supports Debian-based systems with apt (including MX Linux and Kali)."
 
-echo "Installing MX-RedFlux v1.1..."
+echo "Installing MX-RedFlux v1.2..."
 
 if [[ $EUID -eq 0 ]]; then
   die "Please run this installer as your normal desktop user, not root. Use sudo only when prompted for package installation."
@@ -39,6 +52,7 @@ fi
 
 mkdir -p "$BIN_DIR" "$ICON_DIR" "$APP_DIR" "$AUTOSTART_DIR" "$BACKUP_DIR"
 install -m 0755 "$SCRIPT_DIR/bin/mx-redflux" "$BIN_DIR/mx-redflux"
+install -m 0755 "$SCRIPT_DIR/bin/mx-redflux-panel" "$BIN_DIR/mx-redflux-panel"
 install -m 0644 "$SCRIPT_DIR/icons/mx-redflux.svg" "$ICON_DIR/mx-redflux.svg"
 
 # Redshift uses an INI parser: semicolon comments are supported; hash comments are not.
@@ -111,7 +125,7 @@ Comment=Choose f.lux-style colour temperature presets
 Exec=$BIN_DIR/mx-redflux presets
 Icon=$ICON_DIR/mx-redflux.svg
 Terminal=false
-Categories=Settings;Utility;
+Categories=Settings;
 StartupNotify=true
 DESKTOP
 
@@ -120,8 +134,32 @@ if command -v desktop-file-validate >/dev/null 2>&1; then
   desktop-file-validate "$APP_DIR/mx-redflux.desktop"
 fi
 
+# Day/night presets need a location; MX Linux often has no geolocation service.
+if ! grep -qs '^[[:space:]]*lat[[:space:]]*=' "$CONFIG_DIR/redshift.conf" && [[ "$ASSUME_YES" -eq 0 ]]; then
+  echo
+  echo "Day/night presets (Candle, Ember, Classic...) need your approximate location."
+  echo "It is stored only in ~/.config/redshift.conf. Find yours at https://www.latlong.net"
+  echo "(Dublin is 53.35 and -6.26). Press Enter to skip."
+  read -r -p "Latitude : " USER_LAT </dev/tty || USER_LAT=""
+  if [[ -n "$USER_LAT" ]]; then
+    read -r -p "Longitude: " USER_LON </dev/tty || USER_LON=""
+    "$BIN_DIR/mx-redflux" set-location "$USER_LAT" "$USER_LON" || echo "Skipped. Set it later with: mx-redflux set-location LAT LON"
+  fi
+fi
+
+# Optional: build the one-click preset menu on the XFCE panel.
+if command -v xfconf-query >/dev/null 2>&1 && command -v xfce4-panel >/dev/null 2>&1; then
+  if [[ "$PANEL_CHOICE" == ask && "$ASSUME_YES" -eq 0 ]]; then
+    read -r -p "Add the MX-RedFlux preset menu to your XFCE panel? [Y/n] " reply </dev/tty || reply=""
+    [[ "${reply:-Y}" =~ ^[Yy] ]] && PANEL_CHOICE=yes || PANEL_CHOICE=no
+  fi
+  if [[ "$PANEL_CHOICE" == yes ]]; then
+    "$BIN_DIR/mx-redflux-panel" add 1 || echo "Panel menu failed; retry inside your desktop with: mx-redflux-panel add"
+  fi
+fi
+
 echo
-echo "MX-RedFlux v1.1 installed successfully."
+echo "MX-RedFlux v1.2 installed successfully."
 echo "Open MX-RedFlux from your Applications menu, or run:"
 echo "  $BIN_DIR/mx-redflux presets"
 echo

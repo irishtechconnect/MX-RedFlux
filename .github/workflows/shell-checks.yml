@@ -16,4 +16,4 @@ jobs:
       - name: Bash syntax and smoke tests
         run: bash tests/test-shell.sh
       - name: ShellCheck
-        run: shellcheck bin/mx-redflux install.sh uninstall.sh
+        run: shellcheck bin/mx-redflux bin/mx-redflux-panel install.sh uninstall.sh
